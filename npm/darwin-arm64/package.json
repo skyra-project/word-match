@@ -1,9 +1,6 @@
 {
 	"name": "@skyra/word-match-darwin-arm64",
 	"version": "1.0.0",
-	"os": [
-		"darwin"
-	],
 	"cpu": [
 		"arm64"
 	],
@@ -22,11 +19,20 @@
 	],
 	"license": "MIT",
 	"engines": {
-		"node": ">= 10"
+		"node": ">= v16"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/skyra-project/word-match.git"
+	},
+	"bugs": {
+		"url": "https://github.com/skyra-project/word-match/issues"
 	},
 	"publishConfig": {
 		"registry": "https://registry.npmjs.org/",
 		"access": "public"
 	},
-	"repository": "https://github.com/skyra-project/word-match"
+	"os": [
+		"darwin"
+	]
 }
