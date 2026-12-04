@@ -128,8 +128,8 @@ impl WordSet {
 			}
 		}
 
-		// v6 joined the words in four alternations, in this order: bounded on both
-		// sides, then `*word`, then `word*`, then `*word*`.
+		// v6 joined the words in four alternations, in this order: bounded on
+		// both sides, then `*word`, then `word*`, then `*word*`.
 		patterns.sort_by_key(|(_, pattern)| match (pattern.left, pattern.right) {
 			(true, true) => 0,
 			(false, true) => 1,
