@@ -77,7 +77,7 @@ jobs:
       - run: yarn install --immutable
       - run: ${{ matrix.settings.build }}
         shell: bash
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: bindings-${{ matrix.settings.target }}
           path: ${{ env.APP_NAME }}.*.node
@@ -105,7 +105,7 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: yarn
       - run: yarn install --immutable
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@v8
         with:
           name: bindings-${{ matrix.settings.target }}
           path: .
@@ -135,7 +135,7 @@ jobs:
           yarn config set --json supportedArchitectures.cpu '["current", "arm64", "x64"]'
           yarn config set --json supportedArchitectures.libc '["current", "musl", "glibc"]'
           yarn install --immutable
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@v8
         with:
           name: bindings-${{ matrix.target }}
           path: .
@@ -159,7 +159,7 @@ jobs:
           cache: yarn
           registry-url: https://registry.npmjs.org
       - run: yarn install --immutable
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
       - run: yarn artifacts
