@@ -4,38 +4,30 @@ on:
   push:
     branches:
       - main
-    tags-ignore:
-      - '**'
   pull_request:
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
-          node-version: 18
-          cache: 'yarn'
-
-      - name: Install
-        uses: dtolnay/rust-toolchain@nightly
+          node-version: 26
+          cache: yarn
+      - uses: dtolnay/rust-toolchain@1.99.1
         with:
-          components: clippy, rustfmt
-
-      - name: Install dependencies
-        run: yarn install
-
-      - name: ESLint
-        run: yarn lint
-
-      - name: Cargo fmt
-        run: cargo +nightly fmt -- --check
-
-      - name: Clippy
-        run: cargo clippy
+          components: clippy
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt
+      - run: yarn install --immutable
+      - run: yarn lint
+      - run: cargo +nightly fmt -- --check
+      - run: cargo clippy -- -D warnings
+      - run: cargo test

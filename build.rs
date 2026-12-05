@@ -1,42 +1,155 @@
 extern crate napi_build;
 
 use std::{
+	collections::{HashMap, HashSet},
 	env,
-	fs::File,
-	io::{BufWriter, Write},
+	fmt::Write as _,
+	fs,
 	path::Path,
 };
 
 fn main() {
 	napi_build::setup();
 
-	let path = Path::new(&env::var("OUT_DIR").unwrap()).join("codegen.rs");
-	let mut file = BufWriter::new(File::create(path).unwrap());
+	let root = env::var("CARGO_MANIFEST_DIR").unwrap();
+	let root = Path::new(&root);
+	let out = env::var("OUT_DIR").unwrap();
+	let out = Path::new(&out);
 
-	let mut map = phf_codegen::Map::<char>::new();
+	let (version, table) = confusables(root);
+	write_confusables(root, out, &version, &table);
+	write_case_fold(root, out);
 
-	let data = include_str!("./data/confusables.txt")
-		.lines()
-		.filter(|l| !l.is_empty())
-		.map(|l| l.split_whitespace().collect::<Vec<_>>())
-		.map(|l| (l[0], l[1]))
-		.map(|(target, characters)| {
-			let characters = characters.chars().collect::<Vec<_>>();
-			(characters, target)
-		});
+	println!("cargo:rerun-if-changed=data");
+}
 
-	for (source, target) in data {
-		let target = &format!("r\"{target}\"");
-		for source in source {
-			let _ = map.entry(source, target);
+/// Builds the confusables table from Unicode's data: every non-ASCII code
+/// point is decomposed (NFKD), combining marks and default-ignorable code
+/// points are dropped, and the rest is mapped through `confusables.txt` when
+/// the prototype is ASCII letters or digits. A code point is kept only when the
+/// result is ASCII, so ASCII text and non-Latin scripts fold to themselves.
+fn confusables(root: &Path) -> (String, Vec<(char, String)>) {
+	let unicode_data = fs::read_to_string(root.join("data/UnicodeData.txt")).unwrap();
+	let mut categories = HashMap::new();
+	let mut decompositions = HashMap::new();
+	for line in unicode_data.lines() {
+		let fields: Vec<_> = line.split(';').collect();
+		let code_point = u32::from_str_radix(fields[0], 16).unwrap();
+		categories.insert(code_point, fields[2].to_owned());
+		let decomposition: Vec<u32> = fields[5]
+			.split(' ')
+			.filter(|part| !part.is_empty() && !part.starts_with('<'))
+			.map(|part| u32::from_str_radix(part, 16).unwrap())
+			.collect();
+		if !decomposition.is_empty() {
+			decompositions.insert(code_point, decomposition);
 		}
 	}
 
-	write!(
-		&mut file,
-		"#[allow(clippy::unicode_not_nfc, clippy::unreadable_literal)]
-    static KEYWORDS: phf::Map<char, &'static str> = {};",
-		map.build()
+	let properties = fs::read_to_string(root.join("data/DerivedCoreProperties.txt")).unwrap();
+	let mut ignorable = HashSet::new();
+	for line in properties.lines() {
+		let Some((range, rest)) = line.split_once(';') else { continue };
+		if !rest.trim_start().starts_with("Default_Ignorable_Code_Point") {
+			continue;
+		}
+
+		let range = range.trim();
+		let (start, end) = range.split_once("..").unwrap_or((range, range));
+		ignorable.extend(u32::from_str_radix(start, 16).unwrap()..=u32::from_str_radix(end, 16).unwrap());
+	}
+
+	let data = fs::read_to_string(root.join("data/confusables.txt")).unwrap();
+	let version = data.lines().find_map(|line| line.strip_prefix("# Version: ")).unwrap().trim().to_owned();
+	let mut prototypes = HashMap::new();
+	for line in data.lines().filter(|line| !line.starts_with('#') && !line.is_empty()) {
+		let fields: Vec<_> = line.split(';').map(str::trim).collect();
+		let source = u32::from_str_radix(fields[0], 16).unwrap();
+		let target: String =
+			fields[1].split(' ').map(|part| char::from_u32(u32::from_str_radix(part, 16).unwrap()).unwrap()).collect();
+		if target.chars().all(|c| c.is_ascii_alphanumeric()) {
+			prototypes.insert(source, target);
+		}
+	}
+
+	let dropped = |code_point: u32| {
+		ignorable.contains(&code_point) || categories.get(&code_point).is_some_and(|category| category.starts_with('M'))
+	};
+
+	fn decompose(code_point: u32, decompositions: &HashMap<u32, Vec<u32>>, output: &mut Vec<u32>) {
+		match decompositions.get(&code_point) {
+			Some(parts) => parts.iter().for_each(|part| decompose(*part, decompositions, output)),
+			None => output.push(code_point),
+		}
+	}
+
+	let mut table = Vec::new();
+	for (&code_point, category) in categories.iter().filter(|(code_point, _)| **code_point >= 0x80) {
+		if category == "Cs" {
+			continue;
+		}
+
+		let folded = if dropped(code_point) {
+			String::new()
+		} else {
+			let mut parts = Vec::new();
+			decompose(code_point, &decompositions, &mut parts);
+			parts
+				.into_iter()
+				.filter(|part| !dropped(*part))
+				.map(|part| match prototypes.get(&part) {
+					Some(prototype) if part >= 0x80 => prototype.clone(),
+					_ => char::from_u32(part).unwrap().to_string(),
+				})
+				.collect()
+		};
+
+		if folded.is_ascii() {
+			table.push((char::from_u32(code_point).unwrap(), folded));
+		}
+	}
+
+	table.sort();
+	(version, table)
+}
+
+fn write_confusables(root: &Path, out: &Path, version: &str, table: &[(char, String)]) {
+	let mut map = phf_codegen::Map::<char>::new();
+	for (source, target) in table {
+		map.entry(*source, &format!("{target:?}"));
+	}
+
+	fs::write(
+		out.join("confusables.rs"),
+		format!(
+			"#[allow(clippy::unicode_not_nfc, clippy::unreadable_literal)]\nstatic CONFUSABLES: phf::Map<char, &'static str> = {};\n",
+			map.build()
+		),
 	)
 	.unwrap();
+
+	let mut json = format!("{{\n\t\"unicode\": {version:?},\n\t\"table\": {{");
+	for (index, (source, target)) in table.iter().enumerate() {
+		let separator = if index == 0 { "" } else { "," };
+		let key: String = source.encode_utf16(&mut [0; 2]).iter().map(|unit| format!("\\u{unit:04x}")).collect();
+		write!(json, "{separator}\n\t\t\"{key}\": {target:?}").unwrap();
+	}
+	json.push_str("\n\t}\n}\n");
+
+	let path = root.join("confusables-table.json");
+	if fs::read_to_string(&path).ok().as_deref() != Some(json.as_str()) {
+		fs::write(path, json).unwrap();
+	}
+}
+
+/// Reads `data/case-fold-v6.txt` (generated by `scripts/case-fold-v6.mjs`).
+fn write_case_fold(root: &Path, out: &Path) {
+	let data = fs::read_to_string(root.join("data/case-fold-v6.txt")).unwrap();
+	let mut code = String::from("static CASE_FOLD_V6: &[(u16, u16)] = &[\n");
+	for line in data.lines().filter(|line| !line.starts_with('#')) {
+		let (unit, canonical) = line.split_once(' ').unwrap();
+		writeln!(code, "\t(0x{unit}, 0x{canonical}),").unwrap();
+	}
+	code.push_str("];\n");
+	fs::write(out.join("case_fold_v6.rs"), code).unwrap();
 }
