@@ -1,6 +1,6 @@
 {
 	"name": "@skyra/word-match",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "A fast and complete word matcher for Skyra's systems 🚀",
 	"license": "MIT",
 	"main": "index.cjs",
