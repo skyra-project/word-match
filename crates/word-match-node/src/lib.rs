@@ -3,18 +3,8 @@
 #[macro_use]
 extern crate napi_derive;
 
-mod case_fold;
-mod confusables;
-mod parser;
-mod text;
-mod vm;
-
 use napi::{Error, Result};
-use text::Text;
-use vm::Program;
-
-/// The thread steps a call may spend by default: about 10–15 ms.
-const BUDGET: u32 = 1_000_000;
+use word_match::{BudgetExceeded, DEFAULT_BUDGET};
 
 #[napi(string_enum = "lowercase")]
 #[derive(Clone, Copy, PartialEq)]
@@ -50,6 +40,34 @@ pub enum WordWarningCode {
 	/// (`aaaaa`, `[ab]a[ab]aa`): a repeated letter is already matched by one,
 	/// and such words are the slowest to match.
 	RepeatedLetters,
+}
+
+impl From<Mode> for word_match::Mode {
+	fn from(mode: Mode) -> Self {
+		match mode {
+			Mode::V6 => Self::V6,
+			Mode::Native => Self::Native,
+		}
+	}
+}
+
+impl From<word_match::WordErrorCode> for WordErrorCode {
+	fn from(code: word_match::WordErrorCode) -> Self {
+		match code {
+			word_match::WordErrorCode::Empty => Self::Empty,
+			word_match::WordErrorCode::OnlyWildcards => Self::OnlyWildcards,
+			word_match::WordErrorCode::ReversedRange => Self::ReversedRange,
+			word_match::WordErrorCode::TooLong => Self::TooLong,
+		}
+	}
+}
+
+impl From<word_match::WordWarningCode> for WordWarningCode {
+	fn from(code: word_match::WordWarningCode) -> Self {
+		match code {
+			word_match::WordWarningCode::RepeatedLetters => Self::RepeatedLetters,
+		}
+	}
 }
 
 #[napi(object)]
@@ -97,10 +115,7 @@ pub struct CompileResult {
 /// A compiled list of words, matched together in one pass over a text.
 #[napi]
 pub struct WordSet {
-	mode: Mode,
-	program: Program,
-	size: u32,
-	budget: usize,
+	set: word_match::WordSet,
 }
 
 #[napi]
@@ -109,47 +124,33 @@ impl WordSet {
 	/// the set and reported in `errors`.
 	#[napi]
 	pub fn compile(words: Vec<String>, options: CompileOptions) -> CompileResult {
-		let mut patterns = Vec::new();
-		let mut errors = Vec::new();
-		let mut warnings = Vec::new();
-		for (index, word) in words.into_iter().enumerate() {
-			match parser::parse(&word, options.mode) {
-				Ok(pattern) => {
-					if pattern.repeated_letters() >= 5 {
-						warnings.push(WordWarning {
-							index: index as u32,
-							word,
-							code: WordWarningCode::RepeatedLetters,
-						});
-					}
-					patterns.push((index as u32, pattern));
-				}
-				Err(code) => errors.push(WordError { index: index as u32, word, code }),
-			}
+		let compiled =
+			word_match::WordSet::compile(&words, options.mode.into(), options.budget.unwrap_or(DEFAULT_BUDGET));
+		let word = |index: u32| words[index as usize].clone();
+		CompileResult {
+			set: Self { set: compiled.set },
+			errors: compiled
+				.errors
+				.iter()
+				.map(|error| WordError { index: error.index, word: word(error.index), code: error.code.into() })
+				.collect(),
+			warnings: compiled
+				.warnings
+				.iter()
+				.map(|warning| WordWarning {
+					index: warning.index,
+					word: word(warning.index),
+					code: warning.code.into(),
+				})
+				.collect(),
 		}
-
-		// v6 joined the words in four alternations, in this order: bounded on
-		// both sides, then `*word`, then `word*`, then `*word*`.
-		patterns.sort_by_key(|(_, pattern)| match (pattern.left, pattern.right) {
-			(true, true) => 0,
-			(false, true) => 1,
-			(true, false) => 2,
-			(false, false) => 3,
-		});
-
-		let size = patterns.len() as u32;
-		let budget = options.budget.unwrap_or(BUDGET) as usize;
-		let set = WordSet { mode: options.mode, program: Program::new(options.mode, patterns), size, budget };
-		CompileResult { set, errors, warnings }
 	}
 
 	/// Whether any word matches the text. Throws a `BudgetExceeded` error if
 	/// matching takes more steps than the set's budget.
 	#[napi]
 	pub fn test(&self, text: String) -> Result<bool, &'static str> {
-		let text = Text::new(&text, self.mode);
-		let mut steps = self.budget;
-		Ok(self.program.find(&text.units, 0, true, &mut steps).map_err(|_| exceeded())?.is_some())
+		self.set.test(&text).map_err(exceeded)
 	}
 
 	/// Finds the matches in the text, leftmost first and not overlapping, as
@@ -158,44 +159,27 @@ impl WordSet {
 	/// budget.
 	#[napi]
 	pub fn find_all(&self, text: String, limit: Option<u32>) -> Result<Vec<WordMatch>, &'static str> {
-		let text = Text::new(&text, self.mode);
-		let mut matches = Vec::new();
-		let mut from = 0;
-		let mut steps = self.budget;
-		while matches.len() < limit.unwrap_or(25) as usize {
-			let Some(found) = self.program.find(&text.units, from, false, &mut steps).map_err(|_| exceeded())? else {
-				break;
-			};
-			matches.push(WordMatch {
-				start: text.starts[found.start],
-				end: text.ends[found.end - 1],
-				word_index: found.word_index,
-			});
-			from = found.end;
-		}
-		Ok(matches)
+		let matches = self.set.find_all_utf16(&text, limit.unwrap_or(25) as usize).map_err(exceeded)?;
+		Ok(matches
+			.into_iter()
+			.map(|found| WordMatch { start: found.start, end: found.end, word_index: found.word_index })
+			.collect())
 	}
 
 	/// The number of words in the set.
 	#[napi(getter)]
 	pub fn size(&self) -> u32 {
-		self.size
+		self.set.size()
 	}
 }
 
-fn exceeded() -> Error<&'static str> {
-	Error::new("BudgetExceeded", "Matching ran out of its budget of steps")
+fn exceeded(error: BudgetExceeded) -> Error<&'static str> {
+	Error::new("BudgetExceeded", error.to_string())
 }
 
 /// Folds the confusables of a text with the table generated from Unicode's
 /// `confusables.txt`, as the `v6` mode does before matching.
 #[napi]
 pub fn fold_confusables(text: String) -> String {
-	text.chars().fold(String::with_capacity(text.len()), |mut output, character| {
-		match confusables::fold(character) {
-			Some(folded) => output.push_str(folded),
-			None => output.push(character),
-		}
-		output
-	})
+	word_match::fold_confusables(&text)
 }

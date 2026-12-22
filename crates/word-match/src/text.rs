@@ -1,7 +1,14 @@
 use crate::{case_fold::canonicalize, confusables, Mode};
 
-/// A text normalised for matching: its units, and for each unit the UTF-16
-/// range of the original character it comes from.
+/// What the offsets of a [`Text`] count.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Offsets {
+	Bytes,
+	Utf16,
+}
+
+/// A text normalised for matching: its units, and for each unit the range of
+/// the original character it comes from.
 pub struct Text {
 	pub units: Vec<u32>,
 	pub starts: Vec<u32>,
@@ -12,11 +19,15 @@ impl Text {
 	/// `v6`: confusables folded, then UTF-16 code units canonicalised as a
 	/// non-Unicode `i` regular expression does. `native`: lower-cased, then
 	/// confusables folded, as code points.
-	pub fn new(text: &str, mode: Mode) -> Self {
+	pub fn new(text: &str, mode: Mode, offsets: Offsets) -> Self {
 		let mut output = Self { units: Vec::with_capacity(text.len()), starts: Vec::new(), ends: Vec::new() };
 		let mut offset = 0u32;
 		for character in text.chars() {
-			let end = offset + character.len_utf16() as u32;
+			let length = match offsets {
+				Offsets::Bytes => character.len_utf8(),
+				Offsets::Utf16 => character.len_utf16(),
+			};
+			let end = offset + length as u32;
 			match mode {
 				Mode::V6 if character.is_ascii() => {
 					output.push(u32::from(character.to_ascii_uppercase()), offset, end);
@@ -39,7 +50,11 @@ impl Text {
 					}
 					None => {
 						for (index, unit) in (offset..).zip(character.encode_utf16(&mut [0; 2]).iter()) {
-							output.push(canonicalize(u32::from(*unit)), index, index + 1);
+							let (start, end) = match offsets {
+								Offsets::Bytes => (offset, end),
+								Offsets::Utf16 => (index, index + 1),
+							};
+							output.push(canonicalize(u32::from(*unit)), start, end);
 						}
 					}
 				},

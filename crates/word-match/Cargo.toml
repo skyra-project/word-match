@@ -1,0 +1,15 @@
+[package]
+authors.workspace    = true
+description          = "A fast and complete word matcher"
+edition.workspace    = true
+license.workspace    = true
+name                 = "word-match"
+readme               = "../../README.md"
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+phf = { version = "0.11.2", default-features = false }
+
+[build-dependencies]
+phf_codegen = "0.11.2"

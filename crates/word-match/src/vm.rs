@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use crate::{
 	parser::{Class, Node, Pattern},
 	text::is_word,
-	Mode,
+	BudgetExceeded, Mode,
 };
 
 /// A Pike VM: every word of a set compiled into one program and run as a
@@ -49,9 +49,6 @@ struct Follow {
 	gap: bool,
 	next: usize,
 }
-
-/// A search ran out of its budget of thread steps.
-pub struct Exhausted;
 
 pub struct Match {
 	pub start: usize,
@@ -119,7 +116,13 @@ impl Program {
 	/// Finds the leftmost match starting at or after `from`. With `any`, stops
 	/// at the first match found, whichever it is. Every thread stepped spends
 	/// one of `steps`.
-	pub fn find(&self, units: &[u32], from: usize, any: bool, steps: &mut usize) -> Result<Option<Match>, Exhausted> {
+	pub fn find(
+		&self,
+		units: &[u32],
+		from: usize,
+		any: bool,
+		steps: &mut usize,
+	) -> Result<Option<Match>, BudgetExceeded> {
 		let mut current = Threads::new(self.instructions.len());
 		let mut next = Threads::new(self.instructions.len());
 		let mut stack = Vec::new();
@@ -149,7 +152,7 @@ impl Program {
 				continue;
 			}
 
-			*steps = steps.checked_sub(current.dense.len()).ok_or(Exhausted)?;
+			*steps = steps.checked_sub(current.dense.len()).ok_or(BudgetExceeded)?;
 
 			for &(pc, start) in &current.dense {
 				match self.instructions[pc] {
@@ -258,13 +261,18 @@ impl Threads {
 
 #[cfg(test)]
 mod tests {
-	use crate::{parser::parse, text::Text, vm::Program, Mode};
+	use crate::{
+		parser::parse,
+		text::{Offsets, Text},
+		vm::Program,
+		Mode,
+	};
 
 	fn find_all(words: &[&str], text: &str) -> Vec<(usize, usize, u32)> {
 		let patterns =
 			words.iter().enumerate().map(|(index, word)| (index as u32, parse(word, Mode::V6).unwrap())).collect();
 		let program = Program::new(Mode::V6, patterns);
-		let text = Text::new(text, Mode::V6);
+		let text = Text::new(text, Mode::V6, Offsets::Utf16);
 		let mut matches = Vec::new();
 		let mut from = 0;
 		let mut steps = usize::MAX;
@@ -297,7 +305,7 @@ mod tests {
 	fn stops_when_the_budget_runs_out() {
 		let pattern = parse("*aaaaaaaaab", Mode::V6).unwrap();
 		let program = Program::new(Mode::V6, vec![(0, pattern)]);
-		let text = Text::new(&"a".repeat(100), Mode::V6);
+		let text = Text::new(&"a".repeat(100), Mode::V6, Offsets::Utf16);
 		let (mut low, mut high) = (100, 10_000);
 		assert!(program.find(&text.units, 0, false, &mut low).is_err());
 		assert!(matches!(program.find(&text.units, 0, false, &mut high), Ok(None)));
