@@ -150,11 +150,23 @@ impl WordSet {
 	/// Finds the matches in the text, leftmost first and not overlapping, as
 	/// `String.prototype.match` with a global regular expression does. The
 	/// offsets are in bytes.
+	///
+	/// A character such as `ﬆ` is matched as several letters. When a match ends
+	/// inside of one, the next match starts after it, and is left out if nothing
+	/// remains of it.
 	pub fn find_all(&self, text: &str, limit: usize) -> Result<Vec<WordMatch>, BudgetExceeded> {
-		self.find(&Text::new(text, self.mode, Offsets::Bytes), limit)
+		let mut matches = self.find(&Text::new(text, self.mode, Offsets::Bytes), limit)?;
+		let mut end = 0;
+		matches.retain_mut(|found| {
+			found.start = found.start.max(end);
+			end = end.max(found.end);
+			found.start < found.end
+		});
+		Ok(matches)
 	}
 
-	/// Like [`find_all`](Self::find_all), with offsets in UTF-16 code units.
+	/// Like [`find_all`](Self::find_all), with offsets in UTF-16 code units, and
+	/// with matches that overlap in a character that both have a part of.
 	pub fn find_all_utf16(&self, text: &str, limit: usize) -> Result<Vec<WordMatch>, BudgetExceeded> {
 		self.find(&Text::new(text, self.mode, Offsets::Utf16), limit)
 	}
@@ -205,5 +217,15 @@ mod tests {
 		let range = |found: Vec<WordMatch>| (found[0].start, found[0].end);
 		assert_eq!(range(set.find_all("é 𝐛ad", 25).unwrap()), (3, 9));
 		assert_eq!(range(set.find_all_utf16("é 𝐛ad", 25).unwrap()), (2, 6));
+	}
+
+	#[test]
+	fn matches_do_not_share_a_character() {
+		let find = |words: &[&str], text| {
+			let found = WordSet::compile(words, Mode::V6, DEFAULT_BUDGET).set.find_all(text, 25).unwrap();
+			found.into_iter().map(|found| (found.start, found.end, found.word_index)).collect::<Vec<_>>()
+		};
+		assert_eq!(find(&["*as*", "*tit*"], "aﬆit"), [(0, 4, 0), (4, 6, 1)]);
+		assert_eq!(find(&["*s*", "*t*"], "ﬆ t"), [(0, 3, 0), (4, 5, 1)]);
 	}
 }
