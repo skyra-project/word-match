@@ -73,7 +73,7 @@ jobs:
             ~/.cargo/git/db/
             ~/.napi-rs
             target/
-          key: ${{ matrix.settings.target }}-cargo-${{ hashFiles('Cargo.toml') }}
+          key: ${{ matrix.settings.target }}-cargo-${{ hashFiles('**/Cargo.toml') }}
       - run: yarn install --immutable
       - run: ${{ matrix.settings.build }}
         shell: bash
