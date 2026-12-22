@@ -152,8 +152,8 @@ impl WordSet {
 	/// offsets are in bytes.
 	///
 	/// A character such as `ﬆ` is matched as several letters. When a match ends
-	/// inside of one, the next match starts after it, and is left out if nothing
-	/// remains of it.
+	/// inside of one, the next match starts after it, and is left out if
+	/// nothing remains of it.
 	pub fn find_all(&self, text: &str, limit: usize) -> Result<Vec<WordMatch>, BudgetExceeded> {
 		let mut matches = self.find(&Text::new(text, self.mode, Offsets::Bytes), limit)?;
 		let mut end = 0;
