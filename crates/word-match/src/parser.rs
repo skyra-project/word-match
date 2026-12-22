@@ -92,7 +92,7 @@ impl Class {
 
 pub fn parse(word: &str, mode: Mode) -> Result<Pattern, WordErrorCode> {
 	let units: Vec<u32> = match mode {
-		Mode::V6 => word.encode_utf16().map(u32::from).collect(),
+		Mode::V6 | Mode::Folded => word.encode_utf16().map(u32::from).collect(),
 		Mode::Native if word.encode_utf16().count() > 32 => return Err(WordErrorCode::TooLong),
 		Mode::Native => Text::new(word, mode, Offsets::Bytes).units,
 	};
@@ -202,7 +202,7 @@ impl Parser {
 	/// Whether `.` matches the unit, so v6 gave it `+` and a following gap.
 	fn continues(&self, unit: u32) -> bool {
 		match self.mode {
-			Mode::V6 => !matches!(unit, 0x0A | 0x0D | 0x2028 | 0x2029),
+			Mode::V6 | Mode::Folded => !matches!(unit, 0x0A | 0x0D | 0x2028 | 0x2029),
 			Mode::Native => true,
 		}
 	}
@@ -212,11 +212,14 @@ impl Parser {
 	/// are not canonical never meet the class); in `native` mode, as folded.
 	fn class(&self, ranges: impl IntoIterator<Item = (u32, u32)>) -> Class {
 		let mut ranges: Vec<(u32, u32)> = ranges.into_iter().collect();
-		if self.mode == Mode::V6 {
-			let canonical = case_fold::mappings()
-				.filter(|(from, _)| ranges.iter().any(|(start, end)| (start..=end).contains(&from)))
-				.map(|(_, to)| (to, to))
-				.collect::<Vec<_>>();
+		if self.mode != Mode::Native {
+			let (one, many): (Vec<_>, Vec<_>) = ranges.iter().copied().partition(|(start, end)| start == end);
+			let mut canonical: Vec<_> = one.into_iter().map(|(unit, _)| case_fold::canonicalize(unit)).collect();
+			if !many.is_empty() {
+				let is_in = |unit: u32| many.iter().any(|(start, end)| (*start..=*end).contains(&unit));
+				canonical.extend(case_fold::mappings().filter(|(from, _)| is_in(*from)).map(|(_, to)| to));
+			}
+			let canonical = canonical.into_iter().map(|unit| (unit, unit));
 			ranges.extend(canonical);
 		}
 		Class::new(ranges)

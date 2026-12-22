@@ -22,6 +22,9 @@ pub enum Mode {
 	/// 'gi')`, with content folded by the confusables table and words used as
 	/// stored.
 	V6,
+	/// Like [`V6`](Self::V6), but the content is matched as it is: for callers
+	/// that fold it with a table of their own.
+	Folded,
 	/// Lists created in v7: Unicode letters, marks and digits are word units,
 	/// and words and content are lower-cased and folded the same way.
 	Native,
@@ -217,6 +220,13 @@ mod tests {
 		let range = |found: Vec<WordMatch>| (found[0].start, found[0].end);
 		assert_eq!(range(set.find_all("é 𝐛ad", 25).unwrap()), (3, 9));
 		assert_eq!(range(set.find_all_utf16("é 𝐛ad", 25).unwrap()), (2, 6));
+	}
+
+	#[test]
+	fn folded_leaves_the_text_alone() {
+		let find = |mode, text| WordSet::compile(["KoT"], mode, DEFAULT_BUDGET).set.test(text).unwrap();
+		assert!(find(Mode::V6, "\u{1d424}ot") && !find(Mode::Folded, "\u{1d424}ot"));
+		assert!(find(Mode::Folded, "kOt"));
 	}
 
 	#[test]
