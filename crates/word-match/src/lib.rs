@@ -158,23 +158,28 @@ impl WordSet {
 	/// inside of one, the next match starts after it, and is left out if
 	/// nothing remains of it.
 	pub fn find_all(&self, text: &str, limit: usize) -> Result<Vec<WordMatch>, BudgetExceeded> {
-		let mut matches = self.find(&Text::new(text, self.mode, Offsets::Bytes), limit)?;
 		let mut end = 0;
-		matches.retain_mut(|found| {
+		self.find(&Text::new(text, self.mode, Offsets::Bytes), limit, |found| {
 			found.start = found.start.max(end);
 			end = end.max(found.end);
 			found.start < found.end
-		});
-		Ok(matches)
+		})
 	}
 
 	/// Like [`find_all`](Self::find_all), with offsets in UTF-16 code units, and
 	/// with matches that overlap in a character that both have a part of.
 	pub fn find_all_utf16(&self, text: &str, limit: usize) -> Result<Vec<WordMatch>, BudgetExceeded> {
-		self.find(&Text::new(text, self.mode, Offsets::Utf16), limit)
+		self.find(&Text::new(text, self.mode, Offsets::Utf16), limit, |_| true)
 	}
 
-	fn find(&self, text: &Text, limit: usize) -> Result<Vec<WordMatch>, BudgetExceeded> {
+	/// `keep` may change a match, or leave it out, which does not count for the
+	/// limit.
+	fn find(
+		&self,
+		text: &Text,
+		limit: usize,
+		mut keep: impl FnMut(&mut WordMatch) -> bool,
+	) -> Result<Vec<WordMatch>, BudgetExceeded> {
 		let mut matches = Vec::new();
 		let mut from = 0;
 		let mut steps = self.budget;
@@ -182,11 +187,14 @@ impl WordSet {
 			let Some(found) = self.program.find(&text.units, from, false, &mut steps)? else {
 				break;
 			};
-			matches.push(WordMatch {
+			let mut kept = WordMatch {
 				start: text.starts[found.start],
 				end: text.ends[found.end - 1],
 				word_index: found.word_index,
-			});
+			};
+			if keep(&mut kept) {
+				matches.push(kept);
+			}
 			from = found.end;
 		}
 		Ok(matches)
@@ -231,11 +239,11 @@ mod tests {
 
 	#[test]
 	fn matches_do_not_share_a_character() {
-		let find = |words: &[&str], text| {
-			let found = WordSet::compile(words, Mode::V6, DEFAULT_BUDGET).set.find_all(text, 25).unwrap();
+		let find = |words: &[&str], text, limit| {
+			let found = WordSet::compile(words, Mode::V6, DEFAULT_BUDGET).set.find_all(text, limit).unwrap();
 			found.into_iter().map(|found| (found.start, found.end, found.word_index)).collect::<Vec<_>>()
 		};
-		assert_eq!(find(&["*as*", "*tit*"], "aﬆit"), [(0, 4, 0), (4, 6, 1)]);
-		assert_eq!(find(&["*s*", "*t*"], "ﬆ t"), [(0, 3, 0), (4, 5, 1)]);
+		assert_eq!(find(&["*as*", "*tit*"], "aﬆit", 25), [(0, 4, 0), (4, 6, 1)]);
+		assert_eq!(find(&["*s*", "*t*"], "ﬆ t", 2), [(0, 3, 0), (4, 5, 1)]);
 	}
 }
