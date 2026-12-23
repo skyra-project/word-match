@@ -26,8 +26,8 @@
 	"sideEffects": false,
 	"scripts": {
 		"artifacts": "napi artifacts",
-		"build": "napi build --platform --js index.cjs --dts index.d.ts --no-const-enum --release --pipe \"prettier -w\"",
-		"build:debug": "napi build --platform --js index.cjs --dts index.d.ts --no-const-enum --pipe \"prettier -w\"",
+		"build": "napi build --platform --manifest-path crates/word-match-node/Cargo.toml --output-dir . --js index.cjs --dts index.d.ts --no-const-enum --release --pipe \"prettier -w\"",
+		"build:debug": "napi build --platform --manifest-path crates/word-match-node/Cargo.toml --output-dir . --js index.cjs --dts index.d.ts --no-const-enum --pipe \"prettier -w\"",
 		"format": "run-p format:prettier format:rs format:toml",
 		"format:prettier": "prettier . -w",
 		"format:toml": "taplo format",

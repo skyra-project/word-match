@@ -1,0 +1,21 @@
+[package]
+authors.workspace    = true
+description          = "The Node.js bindings of word-match"
+edition.workspace    = true
+license.workspace    = true
+name                 = "word-match-node"
+publish              = false
+repository.workspace = true
+version.workspace    = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi        = "3.16.3"
+napi-derive = "3.7.2"
+word-match  = { path = "../word-match" }
+
+[build-dependencies]
+napi-build = "2.7.0"
+word-match = { path = "../word-match" }

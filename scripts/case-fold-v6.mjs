@@ -1,4 +1,4 @@
-// Generates data/case-fold-v6.txt: ECMAScript `Canonicalize` for non-Unicode
+// Generates crates/word-match/data/case-fold-v6.txt: ECMAScript `Canonicalize` for non-Unicode
 // case-insensitive regular expressions (v6's `new RegExp(pattern, 'gi')`),
 // listing every UTF-16 code unit that does not map to itself.
 import { writeFileSync } from 'node:fs';
@@ -41,4 +41,4 @@ for (let unit = 0; unit < 0x10000; ++unit) {
 	if (canonical[unit] !== unit) lines.push(`${hex(unit)} ${hex(canonical[unit])}`);
 }
 
-writeFileSync(new URL('../data/case-fold-v6.txt', import.meta.url), `${lines.join('\n')}\n`);
+writeFileSync(new URL('../crates/word-match/data/case-fold-v6.txt', import.meta.url), `${lines.join('\n')}\n`);

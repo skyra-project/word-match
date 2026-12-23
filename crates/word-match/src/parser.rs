@@ -1,4 +1,8 @@
-use crate::{case_fold, text::Text, Mode, WordErrorCode};
+use crate::{
+	case_fold,
+	text::{Offsets, Text},
+	Mode, WordErrorCode,
+};
 
 const ASTERISK: u32 = '*' as u32;
 const GROUP_START: u32 = '[' as u32;
@@ -90,7 +94,7 @@ pub fn parse(word: &str, mode: Mode) -> Result<Pattern, WordErrorCode> {
 	let units: Vec<u32> = match mode {
 		Mode::V6 => word.encode_utf16().map(u32::from).collect(),
 		Mode::Native if word.encode_utf16().count() > 32 => return Err(WordErrorCode::TooLong),
-		Mode::Native => Text::new(word, mode).units,
+		Mode::Native => Text::new(word, mode, Offsets::Bytes).units,
 	};
 
 	if units.is_empty() {
