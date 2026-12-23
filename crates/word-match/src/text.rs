@@ -23,6 +23,7 @@ impl Text {
 	pub fn new(text: &str, mode: Mode, offsets: Offsets) -> Self {
 		let mut output = Self { units: Vec::with_capacity(text.len()), starts: Vec::new(), ends: Vec::new() };
 		let mut offset = 0u32;
+		let fold = |character| if mode == Mode::Folded { None } else { confusables::fold(character) };
 		for character in text.chars() {
 			let length = match offsets {
 				Offsets::Bytes => character.len_utf8(),
@@ -35,7 +36,7 @@ impl Text {
 				}
 				Mode::Native => {
 					for lower in character.to_lowercase() {
-						match confusables::fold(lower) {
+						match fold(lower) {
 							Some(folded) => {
 								folded
 									.bytes()
@@ -45,7 +46,7 @@ impl Text {
 						}
 					}
 				}
-				Mode::V6 | Mode::Folded => match confusables::fold(character).filter(|_| mode == Mode::V6) {
+				Mode::V6 | Mode::Folded => match fold(character) {
 					Some(folded) => {
 						folded.bytes().for_each(|byte| output.push(canonicalize(u32::from(byte)), offset, end))
 					}
