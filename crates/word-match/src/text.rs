@@ -17,11 +17,13 @@ pub struct Text {
 
 impl Text {
 	/// `v6`: confusables folded, then UTF-16 code units canonicalised as a
-	/// non-Unicode `i` regular expression does. `native`: lower-cased, then
+	/// non-Unicode `i` regular expression does. `folded`: the same without
+	/// folding. `native`: lower-cased, then
 	/// confusables folded, as code points.
 	pub fn new(text: &str, mode: Mode, offsets: Offsets) -> Self {
 		let mut output = Self { units: Vec::with_capacity(text.len()), starts: Vec::new(), ends: Vec::new() };
 		let mut offset = 0u32;
+		let fold = |character| if mode == Mode::Folded { None } else { confusables::fold(character) };
 		for character in text.chars() {
 			let length = match offsets {
 				Offsets::Bytes => character.len_utf8(),
@@ -29,12 +31,12 @@ impl Text {
 			};
 			let end = offset + length as u32;
 			match mode {
-				Mode::V6 if character.is_ascii() => {
+				Mode::V6 | Mode::Folded if character.is_ascii() => {
 					output.push(u32::from(character.to_ascii_uppercase()), offset, end);
 				}
 				Mode::Native => {
 					for lower in character.to_lowercase() {
-						match confusables::fold(lower) {
+						match fold(lower) {
 							Some(folded) => {
 								folded
 									.bytes()
@@ -44,7 +46,7 @@ impl Text {
 						}
 					}
 				}
-				Mode::V6 => match confusables::fold(character) {
+				Mode::V6 | Mode::Folded => match fold(character) {
 					Some(folded) => {
 						folded.bytes().for_each(|byte| output.push(canonicalize(u32::from(byte)), offset, end))
 					}
@@ -75,7 +77,7 @@ impl Text {
 /// letter, mark or digit in `native` mode.
 pub fn is_word(unit: u32, mode: Mode) -> bool {
 	match mode {
-		Mode::V6 => unit < 0x80 && (unit as u8 == b'_' || (unit as u8).is_ascii_alphanumeric()),
+		Mode::V6 | Mode::Folded => unit < 0x80 && (unit as u8 == b'_' || (unit as u8).is_ascii_alphanumeric()),
 		Mode::Native => char::from_u32(unit).is_some_and(char::is_alphanumeric),
 	}
 }
