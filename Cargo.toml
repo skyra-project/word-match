@@ -14,12 +14,12 @@ crate-type = ["cdylib"]
 [dependencies]
 napi        = "3.16.3"
 napi-derive = "3.7.2"
-phf         = { version = "0.11.2", default-features = false }
+phf         = { version = "0.14.0", default-features = false }
 
 [build-dependencies]
 napi-build  = "2.7.0"
-phf         = { version = "0.11.2", default-features = false }
-phf_codegen = "0.11.2"
+phf         = { version = "0.14.0", default-features = false }
+phf_codegen = "0.14.0"
 
 [profile.release]
 lto = true
